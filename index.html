@@ -64,8 +64,19 @@
     /* ================================================================
        MODE TAMPILAN MULTI-WARNA (diadaptasi dari sistem UI V10)
        ================================================================ */
-    #mdta-theme-switcher { position: fixed; z-index: 115; top: 12px; right: 14px; display:flex; align-items:center; gap:8px; padding:7px 9px; border:1px solid #d1d5db; border-radius:12px; background:rgba(255,255,255,.96); box-shadow:0 5px 18px rgba(15,23,42,.13); font:600 11px Inter,sans-serif; color:#334155; backdrop-filter:blur(8px); }
-    #mdta-theme-switcher select { max-width:155px; border:1px solid #cbd5e1; border-radius:8px; padding:6px 8px; background:#fff; color:#0f172a; font:700 11px Inter,sans-serif; outline-offset:2px; }
+    #mdta-theme-switcher { position:fixed; z-index:115; top:14px; right:16px; display:flex; align-items:center; gap:9px; padding:8px 11px; border:1px solid #dbe4df; border-radius:14px; background:rgba(255,255,255,.97); box-shadow:0 8px 24px rgba(15,23,42,.10); font:700 11px Inter,sans-serif; color:#334155; backdrop-filter:blur(12px); }
+    #mdta-theme-switcher label { letter-spacing:.02em; color:#64748b; }
+    #mdta-theme-switcher select { max-width:165px; border:1px solid #dbe4df; border-radius:9px; padding:7px 28px 7px 10px; background:#f8fafc; color:#0f172a; font:700 11px Inter,sans-serif; outline-offset:2px; cursor:pointer; }
+    html { --mdta-accent:#047857; --mdta-accent-dark:#065f46; --mdta-accent-soft:#d1fae5; }
+    body button, body a, body input, body select, body textarea { transition:background-color .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease; }
+    body :focus-visible { outline:2px solid var(--mdta-accent); outline-offset:2px; }
+    html[data-mdta-theme="emerald"] { --mdta-accent:#047857; --mdta-accent-dark:#065f46; --mdta-accent-soft:#d1fae5; }
+    html[data-mdta-theme="midnight"] #mdta-theme-switcher { background:#14231f; border-color:#31483e; color:#e5eee9; }
+    html[data-mdta-theme="midnight"] #mdta-theme-switcher label { color:#a8bcb2; }
+    html[data-mdta-theme="midnight"] #mdta-theme-switcher select { background:#10201b; border-color:#3b594b; color:#edf7f1; }
+    html[data-mdta-theme="midnight"] body .bg-emerald-50, html[data-mdta-theme="midnight"] body .bg-amber-50, html[data-mdta-theme="midnight"] body .bg-rose-50, html[data-mdta-theme="midnight"] body .bg-blue-50 { filter:brightness(.72) saturate(.8); }
+    html[data-mdta-theme="ocean"] body .text-emerald-700, html[data-mdta-theme="violet"] body .text-emerald-700, html[data-mdta-theme="rose"] body .text-emerald-700 { color:var(--mdta-accent-dark) !important; }
+    html[data-mdta-theme="ocean"] body .border-emerald-200, html[data-mdta-theme="violet"] body .border-emerald-200, html[data-mdta-theme="rose"] body .border-emerald-200 { border-color:var(--mdta-accent-soft) !important; }
     html[data-mdta-theme="midnight"] body { background:#0b1513 !important; color:#e5eee9 !important; }
     html[data-mdta-theme="midnight"] body .bg-white, html[data-mdta-theme="midnight"] body .bg-slate-50, html[data-mdta-theme="midnight"] body .bg-slate-100 { background-color:#14231f !important; color:#e5eee9 !important; }
     html[data-mdta-theme="midnight"] body .text-slate-900, html[data-mdta-theme="midnight"] body .text-slate-800, html[data-mdta-theme="midnight"] body .text-slate-700 { color:#e5eee9 !important; }
@@ -1443,6 +1454,7 @@
       const normalized = {
         currentWeek: Number(parsed.currentWeek) || 3,
         saldoAwal: parseNominalSafe(parsed.saldoAwal || 0),
+        honorRates: Object.assign({}, HONOR_BULANAN, parsed.honorRates || {}),
         lembaga,
         accounts: Array.isArray(parsed.accounts) ? parsed.accounts : JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS)),
         santri,
@@ -2041,8 +2053,28 @@ const loginSelEl = document.getElementById('loginUserSelect');
 
     function isCashIn(trx) { return trx.jenis === 'SPP_MASUK' || trx.jenis === 'PEMASUKAN_LAIN'; }
     function getMonthLabel(ym) {
-      const f = MONTHS_LIST.find(m => m.value === ym);
-      return f ? f.label : ym;
+      const match = String(ym || '').match(/^(\\d{4})-(\\d{2})$/);
+      if (!match) return ym || '';
+      const monthIndex = Number(match[2]) - 1;
+      if (monthIndex < 0 || monthIndex > 11) return ym;
+      return `${DAFTAR_BULAN_INDO[monthIndex]} ${match[1]}`;
+    }
+
+    function getHonorRate(jabatan) {
+      const rates = db.honorRates || HONOR_BULANAN;
+      return Math.max(0, parseNominalSafe(rates[jabatan] ?? HONOR_BULANAN[jabatan] ?? 250000));
+    }
+
+    function saveHonorRates() {
+      if (!hasPerm('keuangan') || isSantriSession()) return;
+      const next = Object.assign({}, db.honorRates || HONOR_BULANAN);
+      document.querySelectorAll('[data-honor-role]').forEach(input => {
+        next[input.dataset.honorRole] = parseNominalSafe(input.value);
+      });
+      db.honorRates = next;
+      saveDatabase();
+      renderActiveModule();
+      showToast('Pengaturan nominal jasa guru berhasil disimpan.', 'success');
     }
 
     function switchLoginMode(mode) {
@@ -2630,10 +2662,7 @@ const loginSelEl = document.getElementById('loginUserSelect');
             <div class="bg-white p-5 rounded-2xl border border-slate-200">
               <h4 class="font-bold text-sm text-slate-900 mb-3">Standar Jasa Guru &amp; Pengurus (Per Bulan)</h4>
               <div class="grid grid-cols-2 gap-2.5 text-xs">
-                <div class="p-3 rounded-xl bg-slate-50 border"><span class="text-slate-500 block">Mudir Madrasah</span><strong class="text-sm text-slate-900">Rp 0 / bulan</strong></div>
-                <div class="p-3 rounded-xl bg-slate-50 border"><span class="text-slate-500 block">Bendahara</span><strong class="text-sm text-emerald-700">Rp 150.000 / bulan</strong></div>
-                <div class="p-3 rounded-xl bg-slate-50 border"><span class="text-slate-500 block">Tata Usaha</span><strong class="text-sm text-emerald-700">Rp 100.000 / bulan</strong></div>
-                <div class="p-3 rounded-xl bg-slate-50 border"><span class="text-slate-500 block">Ustadz / Guru</span><strong class="text-sm text-emerald-700">Rp 250.000 / bulan</strong></div>
+                ${Object.keys(HONOR_BULANAN).map(role => `<div class="p-3 rounded-xl bg-slate-50 border"><span class="text-slate-500 block">${escapeHtml(role)}</span><strong class="text-sm text-emerald-700">${formatRupiah(getHonorRate(role))} / bulan</strong></div>`).join('')}
               </div>
             </div>
           </div>
@@ -3598,7 +3627,7 @@ const loginSelEl = document.getElementById('loginUserSelect');
                     <td class="p-3">${escapeHtml(g.tempat_lahir)}, ${escapeHtml(g.tanggal_lahir)}</td>
                     <td class="p-3">${escapeHtml(g.alamat)}</td>
                     <td class="p-3 font-mono font-bold text-emerald-700">${escapeHtml(g.no_hp)}</td>
-                    <td class="p-3"><span class="px-2 py-0.5 rounded bg-slate-100 font-bold">${escapeHtml(g.jabatan)}</span> <b class="text-emerald-700">(${formatRupiah(HONOR_BULANAN[g.jabatan] ?? 250000)}/bln)</b></td>
+                    <td class="p-3"><span class="px-2 py-0.5 rounded bg-slate-100 font-bold">${escapeHtml(g.jabatan)}</span> <b class="text-emerald-700">(${formatRupiah(getHonorRate(g.jabatan))}/bln)</b></td>
                     <td class="p-3 text-center whitespace-nowrap space-x-1">
                       ${canEdit ? `
                         <button type="button" onclick="openEditGuru('${g.id}')" class="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-bold">Edit</button>
@@ -4553,16 +4582,22 @@ const loginSelEl = document.getElementById('loginUserSelect');
             <div class="bg-white p-5 rounded-2xl border space-y-4">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h4 class="font-bold text-slate-900">Pencairan Jasa Guru &amp; Pengurus Aktif (Strict Per Bulan)</h4>
-                  <p class="text-xs text-slate-500">Mudir Rp 0 • Bendahara Rp 150.000/bln • TU Rp 100.000/bln • Guru Rp 250.000/bln</p>
+                  <h4 class="font-bold text-slate-900">Pencairan Jasa Guru &amp; Pengurus Aktif</h4>
+                  <p class="text-xs text-slate-500">Atur nominal per jabatan, lalu pilih periode pencairan sesuai kebutuhan.</p>
                 </div>
                 <div class="flex items-center gap-2">
                   <label class="text-xs font-bold text-slate-700">Periode Bulan:</label>
-                  <select onchange="financeState.honorMonth=this.value; renderActiveModule()" class="px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 text-xs font-extrabold">
-                    ${MONTHS_LIST.map(m => `<option value="${m.value}" ${financeState.honorMonth === m.value ? 'selected' : ''}>${m.label}</option>`).join('')}
-                  </select>
+                  <input type="month" value="${financeState.honorMonth || new Date().toISOString().slice(0,7)}" onchange="financeState.honorMonth=this.value; renderActiveModule()" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-bold" aria-label="Pilih periode jasa guru">
                 </div>
               </div>
+
+              <section class="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                <div><h5 class="font-extrabold text-sm text-slate-800">Pengaturan Nominal Jasa per Jabatan</h5><p class="text-xs text-slate-500 mt-1">Nominal berlaku untuk pencairan berikutnya. Riwayat transaksi yang sudah tercatat tidak berubah.</p></div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  ${Object.keys(HONOR_BULANAN).map(role => `<label class="block text-xs font-bold text-slate-700">${escapeHtml(role)}<div class="relative mt-1"><span class="absolute left-3 top-2.5 text-slate-400">Rp</span><input type="number" min="0" step="1000" data-honor-role="${escapeHtml(role)}" value="${getHonorRate(role)}" class="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm font-bold text-slate-900" /></div></label>`).join('')}
+                </div>
+                <div class="flex justify-end"><button type="button" onclick="saveHonorRates()" class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold">Simpan Nominal</button></div>
+              </section>
 
               <div class="overflow-x-auto">
                 <table class="w-full text-xs text-left border-collapse">
@@ -4578,7 +4613,7 @@ const loginSelEl = document.getElementById('loginUserSelect');
                   </thead>
                   <tbody class="divide-y">
                     ${activeGuruForHonor.map((g, i) => {
-                      const rate = HONOR_BULANAN[g.jabatan] ?? 250000;
+                      const rate = getHonorRate(g.jabatan);
                       const paidTrx = db.transactions.find(t => t.jenis === 'JASA_GURU' && t.guru_id === g.id && t.periode_bulan === financeState.honorMonth);
                       return `
                         <tr class="hover:bg-slate-50">
@@ -4795,7 +4830,7 @@ const loginSelEl = document.getElementById('loginUserSelect');
       if (isSantriSession() || !hasPerm('keuangan')) return;
       const g = db.guru.find(x => x.id === guruId);
       if (!g) return;
-      const rate = HONOR_BULANAN[g.jabatan] ?? 250000;
+      const rate = getHonorRate(g.jabatan);
       if (rate <= 0) return;
 
       const alreadyPaid = db.transactions.some(t => t.jenis === 'JASA_GURU' && t.guru_id === g.id && t.periode_bulan === monthYm);
